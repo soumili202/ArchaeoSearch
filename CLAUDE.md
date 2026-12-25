@@ -84,12 +84,14 @@ yet. If the two files disagree on a confirmed decision, this file wins.
 - `domain` imports nothing from other app modules.
 - `ingestion` and `routers` never import each other.
 - Museum field names stay inside that museum's source folder.
+- The website is static files that call the public API, with no build step.
 - Routers handle HTTP only. SQL stays in `storage`.
 
 ## Status
 PostgreSQL runs locally through `compose.yaml`. The contracts, normalization,
 Met mapper, search text, validation, database tables, storage, Met client,
-ingestion command, bulk and catalogue loading, updates and the search API exist.
+ingestion command, bulk and catalogue loading, updates, the search API and
+a website in `app/web` exist.
 
 ## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
@@ -116,6 +118,7 @@ Tasks, in order:
 9. Updates about every five days, for changed records only. (In review)
 10. Search endpoint and end-to-end test. (In review)
 11. Online database for the GitHub workflow. (Needs the owner's choice of host)
+12. Website: home, search, artefact and about pages. (In review)
 
 ## Conventions
 - Tests use saved API responses and never call live museum APIs.

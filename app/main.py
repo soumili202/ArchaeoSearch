@@ -1,4 +1,4 @@
-"""The search API. Run it with: uv run --env-file .env uvicorn app.main:app"""
+"""The website and its API. Run it with: uv run --env-file .env uvicorn app.main:app"""
 
 import logging
 from collections.abc import AsyncIterator
@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
 from app.config import database_url
-from app.routers import artifacts
+from app.routers import artifacts, collection, pages
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,9 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 app.include_router(artifacts.router)
+app.include_router(collection.router)
+app.include_router(pages.router)
+app.mount("/static", StaticFiles(directory=pages.WEB / "static"), name="static")
 
 
 @app.exception_handler(OperationalError)

@@ -1,11 +1,12 @@
-"""Search published artifacts. Only the artifacts table is ever read here."""
+"""Read published artifacts. Pending records are never read here."""
 
 from collections.abc import Sequence
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import Engine, Row, func, select
 
-from app.storage.tables import artifacts
+from app.storage.tables import artifacts, source_updates
 
 
 def search_artifacts(
@@ -30,3 +31,26 @@ def search_artifacts(
         isolation_level="REPEATABLE READ"
     ) as connection:
         return connection.execute(page).all(), connection.scalar(count) or 0
+
+
+def get_artifact(engine: Engine, artifact_id: UUID) -> Row[Any] | None:
+    """Return one published artifact, or None if it is unknown or withdrawn."""
+    with engine.connect() as connection:
+        return connection.execute(
+            select(artifacts).where(
+                artifacts.c.id == artifact_id, artifacts.c.withdrawn_at.is_(None)
+            )
+        ).first()
+
+
+def summarize_collection(engine: Engine) -> Row[Any]:
+    """Return artifacts, with_images and last_checked."""
+    last_checked = select(func.max(source_updates.c.checked_at)).scalar_subquery()
+    with engine.connect() as connection:
+        return connection.execute(
+            select(
+                func.count().label("artifacts"),
+                func.count(artifacts.c.image_url).label("with_images"),
+                last_checked.label("last_checked"),
+            ).where(artifacts.c.withdrawn_at.is_(None))
+        ).one()

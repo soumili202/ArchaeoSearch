@@ -1,5 +1,6 @@
 """The public JSON shapes. Unknown values are null rather than left out."""
 
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -31,8 +32,20 @@ class ArtifactItem(BaseModel):
     image: ImageInfo | None
 
 
+class ArtifactDetail(ArtifactItem):
+    description: str | None
+    dimensions: str | None
+    source_updated_at: datetime | None
+
+
 class ArtifactPage(BaseModel):
     items: list[ArtifactItem]
     total: int
     limit: int
     offset: int
+
+
+class CollectionSummary(BaseModel):
+    artifacts: int
+    with_images: int
+    last_checked: datetime | None

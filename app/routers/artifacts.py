@@ -1,24 +1,28 @@
-"""Search endpoint for artifacts."""
+"""Search artifacts, and read one."""
 
 from typing import Annotated, Any
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import StringConstraints
-from sqlalchemy import Engine, Row
+from sqlalchemy import Row
 
-from app.schemas import ArtifactItem, ArtifactPage, ImageInfo, SourceInfo
-from app.storage.artifact_search import search_artifacts
+from app.routers.dependencies import DatabaseEngine
+from app.schemas import (
+    ArtifactDetail,
+    ArtifactItem,
+    ArtifactPage,
+    ImageInfo,
+    SourceInfo,
+)
+from app.storage.artifact_search import get_artifact, search_artifacts
 
 router = APIRouter(prefix="/api/v1/artifacts", tags=["artifacts"])
 
 
-def get_engine(request: Request) -> Engine:
-    return request.app.state.engine
-
-
 @router.get("", summary="Search artifacts")
 def search(
-    engine: Annotated[Engine, Depends(get_engine)],
+    engine: DatabaseEngine,
     q: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
@@ -36,6 +40,24 @@ def search(
     rows, total = search_artifacts(engine, q.split(), limit, offset)
     return ArtifactPage(
         items=[_item(row) for row in rows], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/{artifact_id}",
+    summary="Read one artifact",
+    responses={404: {"description": "No such artifact"}},
+)
+def read(engine: DatabaseEngine, artifact_id: UUID) -> ArtifactDetail:
+    """Return everything we show about one artifact."""
+    row = get_artifact(engine, artifact_id)
+    if row is None:
+        raise HTTPException(404, "No such artifact.")
+    return ArtifactDetail(
+        **_item(row).model_dump(),
+        description=row.description,
+        dimensions=row.dimensions_raw,
+        source_updated_at=row.source_updated_at,
     )
 
 

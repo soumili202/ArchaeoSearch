@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}}</title>
+  <meta name="description" content="Search archaeological artefacts from museum collections.">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/theme.js"></script>
+  <script type="module" src="/static/{{page}}.js"></script>
+</head>
+<body data-page="{{page}}">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <img src="/static/icon.svg" alt="" width="30" height="30">
+      <span>ArchaeoSearch</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="/search" data-nav="search">Search</a>
+      <a href="/about" data-nav="about">About</a>
+      <button type="button" class="theme" data-theme-toggle aria-label="Switch between light and dark">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
+      </button>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+{{content}}
+  </main>
+  <footer class="site-footer">
+    <p>Records from The Metropolitan Museum of Art, released under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. This is an independent project, not run by the museum.</p>
+    <p><a href="/about">About</a> <a href="/docs">API</a></p>
+  </footer>
+</body>
+</html>

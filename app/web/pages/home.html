@@ -1,0 +1,25 @@
+    <section class="hero">
+      <div class="hero-text">
+        <h1>Half a million objects.<br>One place to ask.</h1>
+        <p class="lead">Search museum records by what an object is, what it shows, what it is made of, or which culture it comes from.</p>
+        <form class="search" action="/search" role="search">
+          <label class="visually-hidden" for="q">Search artefacts</label>
+          <input id="q" name="q" type="search" maxlength="200" required autocomplete="off" placeholder="Try: unicorn indus" enterkeyhint="search">
+          <button type="submit">Search</button>
+        </form>
+      </div>
+      <div class="seal-stage" aria-hidden="true">
+        <svg class="seal" viewBox="0 0 400 400" data-seal></svg>
+      </div>
+    </section>
+
+    <section class="figures" aria-label="The collection" data-figures>
+      <p><strong data-figure="artifacts">&nbsp;</strong><span>searchable records</span></p>
+      <p><strong data-figure="with_images">&nbsp;</strong><span>with a picture so far</span></p>
+      <p><strong data-figure="last_checked">&nbsp;</strong><span>last checked with the museum</span></p>
+    </section>
+
+    <section class="starts" data-reveal>
+      <h2>Places to start</h2>
+      <ul class="start-list" data-starts></ul>
+    </section>

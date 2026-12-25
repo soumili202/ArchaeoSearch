@@ -963,8 +963,15 @@ GET /api/v1/artifacts?q=unicorn
 The `v1` in the path is the API version, so an incompatible change can be released
 beside it later.
 
-Retrieving a single artifact, `GET /api/v1/artifacts/{id}`, is part of Phase 1 but
-not of this milestone.
+`GET /api/v1/artifacts/{id}` returns one artifact, with its description, dimensions
+and source update time as well. Unknown and withdrawn artifacts both return 404.
+
+`GET /api/v1/collection` returns the number of searchable artifacts, how many have an
+image, and when a museum was last checked.
+
+The website at `/` is static files in `app/web` that call these endpoints. It adds
+museum text to the page only as text, and its Content-Security-Policy allows
+scripts from the site itself only.
 
 ### 11.2 Parameters [Proposed]
 
@@ -1402,6 +1409,7 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 | 9 | Updates | Only changed records are fetched, about every five days | In review |
 | 10 | Search endpoint | All acceptance criteria pass | In review |
 | 11 | Online database | The GitHub workflow updates it | |
+| 12 | Website | Search and artefact pages work on desktop and phone | In review |
 
 Tasks 3 and 4 need no network or database, so the core logic is built and tested
 before any infrastructure is involved.

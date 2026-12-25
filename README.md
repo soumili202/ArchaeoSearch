@@ -5,7 +5,7 @@ museum collections. It starts with Indus Valley seals from the Metropolitan
 Museum of Art.
 
 **Status: early development.** You can load the Met's catalogue into a local
-PostgreSQL database, keep it up to date, and search it through an HTTP API.
+PostgreSQL database, keep it up to date, and search it on a website or through an HTTP API.
 
 ## What you need
 
@@ -87,14 +87,14 @@ instead:
 uv run --env-file .env python -m app.ingestion met 324062 324063 324064 324065
 ```
 
-**8. Start the search API**
+**8. Start the website and its API**
 
 ```bash
 uv run --env-file .env uvicorn app.main:app
 ```
 
-Then open <http://127.0.0.1:8000/docs> to try it in the browser, or go straight to
-<http://127.0.0.1:8000/api/v1/artifacts?q=unicorn+indus>. Stop it with Ctrl+C.
+Then open <http://127.0.0.1:8000>. To try the API itself in the browser, open
+<http://127.0.0.1:8000/docs>. Stop it with Ctrl+C.
 
 ## Use it from Postman
 
@@ -188,7 +188,8 @@ does not detect every kind of change. Then apply it and run the tests.
 |---|---|
 | `app/domain/` | What an artifact is, independent of any museum |
 | `app/ingestion/` | Downloading, cleaning, validation and the code for each museum |
-| `app/main.py`, `app/routers/` | The search API |
+| `app/main.py`, `app/routers/` | The search API and page addresses |
+| `app/web/` | The website: plain HTML, CSS and JavaScript, with no build step |
 | `app/storage/` | Database tables, and all reading and writing |
 | `.github/workflows/` | Tests on every push, and the online update schedule |
 | `migrations/` | Database changes, in order |

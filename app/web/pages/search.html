@@ -1,0 +1,12 @@
+    <section class="search-page">
+      <h1 class="visually-hidden">Search artefacts</h1>
+      <form class="search" action="/search" role="search">
+        <label class="visually-hidden" for="q">Search artefacts</label>
+        <input id="q" name="q" type="search" maxlength="200" required autocomplete="off" placeholder="Object, motif, material or culture" enterkeyhint="search">
+        <button type="submit">Search</button>
+      </form>
+      <p class="hint">Every word must appear in the record. Press <kbd>/</kbd> to search again.</p>
+      <p class="count" data-count role="status"></p>
+      <ol class="results" data-results></ol>
+      <nav class="pager" data-pager aria-label="Result pages" hidden></nav>
+    </section>
