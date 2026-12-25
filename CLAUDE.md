@@ -74,6 +74,11 @@ first user is the owner, a student and researcher.
 - Never overwrite a record with an older source version.
 - Promotion from pending to ready is transactional.
 
+## Detailed design
+See [`docs/v1-design.md`](docs/v1-design.md) for contracts, schema, write rules,
+API and the decision log. Items marked [Proposed] or [Open] there are not agreed
+yet. If the two files disagree on a confirmed decision, this file wins.
+
 ## Module rules
 - `domain` imports nothing from other app modules.
 - `ingestion` and `routers` never import each other.
