@@ -1,12 +1,13 @@
 # ArchaeoSearch
 
 ## Vision
-An archaeological discovery platform that makes fragmented evidence easier to
-search, compare and trace to its source. It should grow into a computational
+An archaeological discovery and research platform for searching, filtering and
+comparing artefacts across sources. It should grow into a computational
 archaeology research workbench.
 
-It is also the owner's engineering laboratory. When the goals conflict, product
-needs win. The first user is the owner, a student and researcher.
+It is also the owner's engineering laboratory for backend, distributed systems,
+data engineering and GenAI. When the goals conflict, product needs win. The
+first user is the owner, a student and researcher.
 
 ## Phases
 1. Discovery: ingest, normalize, search and filter real museum records.
@@ -16,57 +17,97 @@ needs win. The first user is the owner, a student and researcher.
 4. AI-assisted research: semantic and multimodal search, grounded assistance.
 
 ## Confirmed decisions
-- Python and FastAPI, as a simple modular application.
-- Sources: the Met API first, Cleveland second.
-- Initial focus is Indus seals. The model must not be limited to seals, the
-  Indus civilization or inscribed objects.
+### Product and data
+- Initial focus is Indus seals. The model must not be limited to one
+  civilization or artefact type.
+- Sources: the Met first, Cleveland second.
 - Every record keeps its source, source identifier, original link and licence.
-- Missing metadata stays explicitly unknown. Never guess it.
-- Ordinary metadata uses simple fields. Disputed readings and interpretations
-  become separate sourced claims (Phase 2).
+- Missing information stays unknown. Never fabricate it.
+- Records from different museums stay separate, even when similar.
+- Disputed readings and interpretations become sourced claims (Phase 2).
 - Phase 2 match states: corroborated, single-source, disputed, unknown.
 - The owner's own transcriptions are marked as unreviewed.
+- AI-generated content must be distinguishable from source facts.
 - The code will be public. Code and data licences are tracked separately.
 - No statistical conclusions from small, hand-picked samples.
+
+### Architecture
+- Python, FastAPI, and PostgreSQL running locally in Docker.
+- One modular codebase. Ingestion and search run as separate processes and
+  share PostgreSQL.
+- Pipeline: fetch, source mapping, normalization, search text, validation,
+  storage. Only fetch and mapping are source-specific.
+- Ingestion is manual at first, then scheduled about every five days. Scheduling
+  is separate from CI/CD.
+
+### Storage and validation
+- `artifacts` holds validated records. `pending_artifacts` holds received
+  records that failed validation, and can be reprocessed.
+- (source, source_object_id) is unique in `artifacts`.
+- Ready records need a valid source, object ID, URL, compatible metadata licence
+  and meaningful search text. Title and description are individually optional.
+- Search text is deterministic and uses all meaningful source metadata.
+- Pending records never appear in search.
+
+### Consistency
+- Ingestion is idempotent.
+- Fetch, normalize and validate outside database transactions.
+- Replace a ready record atomically, and only with a valid version.
+- If an update fails, keep serving the last valid version while permitted.
+- Never overwrite a record with an older source version.
+- Promotion from pending to ready is transactional.
+
+## Module rules
+- `domain` imports nothing from other app modules.
+- `ingestion` and `routers` never import each other.
+- Museum field names stay inside that museum's source folder.
+- Routers handle HTTP only. SQL stays in `storage`.
 
 ## Status
 Scaffold only. No application logic, dependencies or database yet.
 
-## Current milestone: first end-to-end slice
-Fetch a few Met records, validate and normalize them, store them, and serve
-`GET /api/v1/artifacts?q=unicorn`.
-
+## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
-Done when `q=unicorn` returns exactly 324062 and 324064, and running
-ingestion twice creates no duplicates.
 
-Next: design the data model and API contract.
+Done when:
+- The seeds are fetched, normalized, validated and stored in PostgreSQL.
+- A deliberately invalid fixture goes to pending with its reasons.
+- Repeated ingestion creates no duplicates.
+- `GET /api/v1/artifacts?q=unicorn` returns exactly 324062 and 324064.
+- Search works while ingestion is running.
+
+Next: agree on the contracts between pipeline stages.
 
 ## Conventions
-- Keep museum-specific formats out of the internal model and API.
 - Tests use saved API responses and never call live museum APIs.
 - Ingest by explicit ID list. Met search is incomplete for this material.
 - Use "artifact" in code and URLs, and "artefact" in prose.
+- Store BCE years as negative integers.
 
 ## Collaboration
-- The owner writes the important logic. Claude mentors and reviews.
-- Ask before editing implementation files, installing dependencies,
-  committing or pushing.
-- Ask the owner to propose a design before showing a preferred solution.
+- The owner designs and writes the important logic. Claude mentors and reviews.
+- Ask before editing files, installing dependencies, committing or pushing.
+- Ask design questions before showing a preferred solution.
 - When the owner is stuck, start with hints. Give full solutions only on request.
 - Explain trade-offs and challenge assumptions.
 - Label confirmed decisions, assumptions, recommendations and open questions.
-- Work in small tasks that fit 3-7 hours a week.
-- Do not add Redis, Kafka, vector databases, microservices or similar
-  infrastructure without a demonstrated need.
+- Work component by component, in tasks that fit 3-7 hours a week.
+- Do not add Kafka, Redis, pgvector or similar until a real problem justifies
+  it. State the problem first.
+
+## Search roadmap
+Keyword, then PostgreSQL full-text, fuzzy (pg_trgm), semantic (pgvector), and
+finally hybrid and multimodal.
 
 ## Unresolved
-- Initial storage: SQLite or something simpler.
-- Whether to keep raw source responses alongside normalized records.
+- What counts as meaningful search text.
+- Reprocessing unchanged source records after pipeline changes.
+- Pending row uniqueness and lifecycle.
+- How to withdraw a record that may no longer be published.
+- Handling of fetch failures and sources without timestamps.
 - Controlled values for material, type, period and civilization.
-- Which fields keyword search covers, and how it matches.
-- Python version, linting, CI, branching and deployment.
-- Code licence.
+- Database access and migration tools.
+- Python version, linting, CI, branching, deployment and code licence.
 - Reuse rights for the RMRL and ICIT corpora and the excavation reports.
 
 Update this file when a significant decision changes.
