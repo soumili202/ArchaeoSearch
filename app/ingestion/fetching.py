@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 20.0
 RETRY_DELAYS_SECONDS = (1.0, 2.0, 4.0)
+# The Met's firewall answers 403, not 429, when we send too many requests.
+TOO_FAST = (httpx.codes.FORBIDDEN, httpx.codes.TOO_MANY_REQUESTS)
 # If a museum asks us to wait longer than this, stop and leave it for a later run.
 MAX_REQUESTED_DELAY_SECONDS = 60.0
 
@@ -41,7 +43,7 @@ def get_json_object(
             if response.status_code == httpx.codes.NOT_FOUND:
                 raise FetchError("not_found")
             reason = f"http_{response.status_code}"
-            if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+            if response.status_code in TOO_FAST:
                 requested_delay = _requested_delay(response)
             elif not response.is_server_error:
                 raise FetchError(reason)

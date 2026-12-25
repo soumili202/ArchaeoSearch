@@ -39,8 +39,9 @@ first user is the owner, a student and researcher.
   share PostgreSQL.
 - Pipeline: fetch, source mapping, normalization, search text, validation,
   storage. Only fetch and mapping are source-specific.
-- Ingestion is manual at first, then scheduled about every five days. Scheduling
-  is separate from CI/CD.
+- The first load reads the Met's weekly catalogue file. Updates about every five
+  days ask the API for changed records only. The Mac's scheduler runs them, and
+  a separate GitHub workflow can once there is an online database.
 
 ### Pipeline contracts
 - The client returns a raw envelope: source, source_object_id,
@@ -87,8 +88,8 @@ yet. If the two files disagree on a confirmed decision, this file wins.
 
 ## Status
 PostgreSQL runs locally through `compose.yaml`. The contracts, normalization,
-Met mapper, search text, validation, database tables, storage, Met client and
-ingestion command exist. There is no API yet.
+Met mapper, search text, validation, database tables, storage, Met client,
+ingestion command, bulk and catalogue loading, updates and the search API exist.
 
 ## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
@@ -97,7 +98,8 @@ Done when:
 - The seeds are fetched, normalized, validated and stored in PostgreSQL.
 - A deliberately invalid fixture goes to pending with its reasons.
 - Repeated ingestion creates no duplicates.
-- `GET /api/v1/artifacts?q=unicorn` returns exactly 324062 and 324064.
+- `GET /api/v1/artifacts?q=unicorn` returns exactly 324062 and 324064, in tests
+  that hold only the seeds.
 - Search works while ingestion is running.
 
 Tasks, in order:
@@ -108,12 +110,19 @@ Tasks, in order:
 5. Database tables and first migration. (Done)
 6. Idempotent storage and pending handling. (Done)
 7. Met client and ingestion command, including a report of unrecognized
-   materials. (In review)
-8. Search endpoint and end-to-end test.
+   materials. (Done)
+8. Bulk loading of whole departments, with a jobs table, and the
+   catalogue file. (In review)
+9. Updates about every five days, for changed records only. (In review)
+10. Search endpoint and end-to-end test. (In review)
+11. Online database for the GitHub workflow. (Needs the owner's choice of host)
 
 ## Conventions
 - Tests use saved API responses and never call live museum APIs.
-- Ingest by explicit ID list. Met search is incomplete for this material.
+- Find records through the Met's object list, by department. Its search is
+  incomplete for this material.
+- Stay near 1.2 Met requests per second. Its firewall refuses more than about 80
+  per minute, whatever its documentation says.
 - Use "artifact" in code and URLs, and "artefact" in prose.
 - Store BCE years as negative integers.
 

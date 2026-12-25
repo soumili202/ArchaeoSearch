@@ -6,6 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import Engine, select, text
 
+from app.ingestion import __main__ as command
 from app.ingestion.__main__ import main
 from app.storage.tables import artifacts, pending_artifacts
 from tests.met_records import invalid_met_record, met_record
@@ -26,7 +27,10 @@ def museum(*extra: dict[str, Any]) -> httpx.MockTransport:
 
 
 @pytest.fixture(autouse=True)
-def log_level(caplog: pytest.LogCaptureFixture) -> None:
+def fast_and_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(command, "DEFAULT_RATE", 80)
     caplog.set_level("INFO")
 
 
@@ -70,6 +74,7 @@ def test_one_bad_record_does_not_stop_the_others(
         "summary inserted=1 updated=0 unchanged=0 skipped=0 pending=1"
         " fetch_failed=1 store_failed=1"
     )
+    assert caplog.messages[5] == "pending reason=no_meaningful_search_text records=1"
     with clean_engine.connect() as connection:
         ids = select(artifacts.c.source_object_id)
         pending_ids = select(pending_artifacts.c.source_object_id)
@@ -90,11 +95,16 @@ def test_unreviewed_materials_are_reported(
         met_record(324062, objectID=3, medium="Steatite, silver").raw_payload,
     ]
 
-    main(["met", "1", "2", "3", "324062"], museum(*extra))
+    main(
+        ["met", "1", "2", "3", "999999999"],
+        museum(*extra, invalid_met_record().raw_payload),
+    )
 
-    assert caplog.messages[-2:] == [
-        'review material "Steatite, silver" records=2 words=silver',
-        'review material "Copper alloy" records=1 words=copper,alloy',
+    assert caplog.messages[-4:] == [
+        "pending reason=no_meaningful_search_text records=1",
+        'review material word=silver records=2 example="Steatite, silver"',
+        'review material word=copper records=1 example="Copper alloy"',
+        'review material word=alloy records=1 example="Copper alloy"',
     ]
 
 
@@ -130,7 +140,18 @@ def test_missing_tables_stop_the_run(
     assert "alembic upgrade head" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("arguments", [[], ["met"], ["louvre", "1"]])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["met"],
+        ["louvre", "1"],
+        ["met", "1", "--all"],
+        ["met", "--department", "3", "--all"],
+        ["met", "--all", "--rate", "0"],
+        ["met", "--all", "--rate", "81"],
+    ],
+)
 def test_wrong_arguments_are_refused(arguments: list[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         main(arguments, museum())

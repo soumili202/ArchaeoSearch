@@ -1,6 +1,7 @@
-"""Ingest a list of records from one museum, and report what happened."""
+"""Ingest a short list of records one at a time, and report what happened."""
 
 import logging
+import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
 
@@ -24,60 +25,111 @@ FETCHERS: dict[Source, Callable[[httpx.Client, str], RawRecord]] = {
 
 FETCH_FAILED = "fetch_failed"
 STORE_FAILED = "store_failed"
+MATERIAL_WORDS_SHOWN = 30
+
+
+class Report:
+    """Counts for one run. Safe to share between threads."""
+
+    def __init__(self, show_each: bool = False) -> None:
+        self.show_each = show_each
+        self._lock = threading.Lock()
+        self._outcomes: Counter[str] = Counter()
+        self._pending_reasons: Counter[str] = Counter()
+        self._materials: Counter[str] = Counter()
+
+    def add(
+        self,
+        outcome: str,
+        pending_reasons: Iterable[str] = (),
+        material_raw: str | None = None,
+    ) -> None:
+        with self._lock:
+            self._outcomes[outcome] += 1
+            self._pending_reasons.update(pending_reasons)
+            if material_raw is not None:
+                self._materials[material_raw] += 1
+
+    @property
+    def finished(self) -> int:
+        with self._lock:
+            return self._outcomes.total()
+
+    @property
+    def succeeded(self) -> bool:
+        """A pending record was received and saved, so it is not a failure."""
+        with self._lock:
+            return not (self._outcomes[FETCH_FAILED] or self._outcomes[STORE_FAILED])
+
+    def log(self) -> None:
+        names = [*Outcome, FETCH_FAILED, STORE_FAILED]
+        with self._lock:
+            logger.info(
+                "summary %s",
+                " ".join(f"{name}={self._outcomes[name]}" for name in names),
+            )
+            for reason, records in self._pending_reasons.most_common():
+                logger.info("pending reason=%s records=%d", reason, records)
+            self._log_material_words()
+
+    def _log_material_words(self) -> None:
+        """List material words nobody has reviewed yet, the most common first."""
+        words: Counter[str] = Counter()
+        examples: dict[str, str] = {}
+        for material_raw, records in self._materials.most_common():
+            for word in unreviewed_material_words(material_raw):
+                words[word] += records
+                examples.setdefault(word, material_raw)
+
+        for word, records in words.most_common(MATERIAL_WORDS_SHOWN):
+            logger.info(
+                'review material word=%s records=%d example="%s"',
+                word,
+                records,
+                examples[word],
+            )
+        if len(words) > MATERIAL_WORDS_SHOWN:
+            hidden = len(words) - MATERIAL_WORDS_SHOWN
+            logger.info("review material %d less common words not shown", hidden)
+
+
+def save_record(engine: Engine, record: RawRecord, report: Report) -> str | None:
+    """Process and store one record. Return an error if it could not be stored."""
+    result = process_record(record)
+    material_raw = result.artifact.material_raw if result.artifact else None
+    name = f"{record.source} {record.source_object_id}"
+    try:
+        outcome = store_result(engine, record, result)
+    except DataError as error:
+        # PostgreSQL cannot hold this value. Other records are not affected.
+        report.add(STORE_FAILED, material_raw=material_raw)
+        logger.error("%s %s: %s", name, STORE_FAILED, error.orig)
+        return f"{STORE_FAILED}: {error.orig}"
+
+    report.add(outcome, result.failure_reasons, material_raw)
+    if report.show_each:
+        reasons = ",".join(result.failure_reasons)
+        logger.info("%s %s%s", name, outcome, f" reasons={reasons}" if reasons else "")
+    return None
 
 
 def ingest(
     engine: Engine, http: httpx.Client, source: Source, object_ids: Iterable[str]
 ) -> bool:
-    """Process each record on its own. Return whether all could be received and saved.
+    """Process each record on its own. Return whether all were received and saved.
 
-    A pending record counts as saved. A broken database stops the run, and running
-    the same command again is safe.
+    A broken database stops the run, and running the same command again is safe.
     """
-    fetch = FETCHERS[source]
-    counts: Counter[str] = Counter()
-    materials: Counter[str] = Counter()
-
+    report = Report(show_each=True)
     for object_id in dict.fromkeys(object_ids):
         try:
-            record = fetch(http, object_id)
+            record = FETCHERS[source](http, object_id)
         except FetchError as error:
-            counts[FETCH_FAILED] += 1
+            report.add(FETCH_FAILED)
             logger.error(
                 "%s %s %s reason=%s", source, object_id, FETCH_FAILED, error.reason
             )
-            continue
-
-        result = process_record(record)
-        if result.artifact is not None and result.artifact.material_raw is not None:
-            materials[result.artifact.material_raw] += 1
-
-        try:
-            outcome = store_result(engine, record, result)
-        except DataError as error:
-            # PostgreSQL cannot hold this value. Other records are not affected.
-            counts[STORE_FAILED] += 1
-            logger.error("%s %s %s: %s", source, object_id, STORE_FAILED, error.orig)
-            continue
-
-        counts[outcome] += 1
-        reasons = ",".join(result.failure_reasons)
-        suffix = f" reasons={reasons}" if reasons else ""
-        logger.info("%s %s %s%s", source, object_id, outcome, suffix)
-
-    names = [*Outcome, FETCH_FAILED, STORE_FAILED]
-    logger.info("summary %s", " ".join(f"{name}={counts[name]}" for name in names))
-    _report_materials(materials)
-    return counts[FETCH_FAILED] == counts[STORE_FAILED] == 0
-
-
-def _report_materials(materials: Counter[str]) -> None:
-    """List material words nobody has reviewed yet, the most common texts first."""
-    for material_raw, records in materials.most_common():
-        if words := unreviewed_material_words(material_raw):
-            logger.info(
-                'review material "%s" records=%d words=%s',
-                material_raw,
-                records,
-                ",".join(words),
-            )
+        else:
+            save_record(engine, record, report)
+    report.log()
+    return report.succeeded

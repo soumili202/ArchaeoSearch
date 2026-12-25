@@ -104,7 +104,7 @@ by two processes, and a public API.
 
 | ID | Requirement |
 |---|---|
-| F1 | Fetch Met records from an explicit list of object IDs |
+| F1 | Fetch Met records by object ID, by department or for the whole museum |
 | F2 | Convert each record to a source-neutral artifact |
 | F3 | Generate deterministic search text from meaningful metadata |
 | F4 | Validate each artifact and give reasons for any failure |
@@ -190,9 +190,11 @@ Sources:
   paginated `/v1.1/search`. The object endpoint used here is still `/v1/objects/{id}`.
 - Met search is not reliable for discovering this material. A search for
   "Harappan" returned four objects, only one of which was a seed. Ingestion
-  therefore uses an explicit ID list.
+  therefore uses the complete object list, `/v1/objects`, which can be filtered by
+  department and by change date.
 - [The documentation](https://metmuseum.github.io/) asks clients to stay at or
-  below 80 requests per second and requires no API key.
+  below 80 requests per second and requires no API key. In practice, on
+  2026-12-25 its firewall answered 403 after about 80 requests in a minute.
 - The Met releases its collection dataset under CC0. Its documentation notes that
   the dataset also describes works that are still under copyright.
 
@@ -1082,12 +1084,29 @@ fill it with entries that contain no record.
 | Other 4xx | No | Our request is wrong |
 | 200 with a body that is not a JSON object | No | Log as a fetch failure |
 
+v1 bulk loads use several downloaders that share one rate, 1.2 requests per second
+by default. A 403 or 429 pauses all of them for a minute and halves the rate.
+Failed IDs are retried when the same command runs again. A load stops after 20
+failures in a row.
+
 Every request has a 20 second timeout. There are up to three retries, after 1, 2
 and 4 seconds. If the server asks for a delay of up to 60 seconds we wait that
-long, and beyond that the record is left for a later run. v1 fetches one record at a time, which stays far below
-the Met's requested limit without any rate-limiting code.
+long, and beyond that the record is left for a later run.
 
-### 12.3 Partial runs
+### 12.3 First load and updates
+
+- **First load:** the Met's weekly catalogue file. It holds the same facts as the
+  API except image links. Rows are stored unchanged in `raw_payload`, and the mapper
+  recognizes them by their "Object ID" column. File times have no fractions of a
+  second, so an API version of the same change counts as newer and replaces it.
+- **Updates:** ask the API for objects changed since `source_updates.changed_through`,
+  less one day of overlap. The changed IDs are queued in the same transaction that
+  moves the date forward, so a crash cannot lose a change. A failing ID is tried in
+  up to five updates.
+- **Schedule:** a daily start that does nothing until five days have passed since the
+  last complete update. A missed day is therefore made up for on the next one.
+
+### 12.4 Partial runs
 
 If ingestion stops halfway, completed records remain committed and the rest are not
 written. Running the same command again is the recovery procedure. It is safe
@@ -1294,7 +1313,8 @@ that the client works with the real service.
 | D6 | Require an object-level field | Accept any non-empty text | "Indus" alone is not a useful search result | Some real objects wait in pending |
 | D7 | Fetch failures are not pending | One table for every failure | Pending should contain only records needing attention | Fetch failures are visible only in logs |
 | D8 | Withdraw instead of delete | Delete the row | Public links and identity survive | Search must exclude withdrawn rows |
-| D9 | Fetch by explicit ID list | Use Met search | A Met search for "Harappan" missed three of the four seeds | IDs must be found by hand |
+| D9 | Find records through the Met's full object list. This replaces an explicit ID list | Met search, IDs found by hand | The list is complete and includes the seeds. A search for "Harappan" missed three of the four | Many more records than Indus seals |
+| D14 | Keep the bulk to-do list in a PostgreSQL table | Kafka, memory only | It survives crashes and retries single IDs without another system to run. The museum's rate limit is the bottleneck, not our queue | One extra write per record |
 | D10 | Keep museums' records separate | Merge similar records | Wrong merges damage data and are hard to undo | The same object can appear twice |
 | D11 | Simple fields now, sourced claims later | Every fact is a claim | Keeps v1 queries simple | Field-level provenance comes later |
 | D12 | No search index in v1 | Full-text or trigram index | There is no slow query to improve | Must be revisited as data grows |
@@ -1345,7 +1365,7 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 
 | Question | Needed by |
 |---|---|
-| Synchronous or asynchronous database access. **[Proposed]** Synchronous for now because it is simpler, and change only if measurements justify it. Storage in task 6 is synchronous | Task 8 |
+| Synchronous or asynchronous database access. **[Proposed]** Synchronous for now because it is simpler, and change only if measurements justify it. Storage in task 6 is synchronous | Task 10 |
 | Vocabularies for type, civilization, period and material | Cleveland |
 | Fallback for sources without update times | A source that needs it |
 | What to do when a known object starts returning 404 | Scheduled ingestion |
@@ -1377,8 +1397,11 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 | 4 | Search text and validation | Seeds are ready, and the invalid fixture is pending with its reason | Done |
 | 5 | Tables and first migration | An empty database can be built from the repository | Done |
 | 6 | Storage | The write rules in section 10 pass against PostgreSQL | Done |
-| 7 | Met client and command | The four seeds load from the live API, and unrecognized materials are reported | In review |
-| 8 | Search endpoint | All acceptance criteria pass | |
+| 7 | Met client and command | The four seeds load from the live API, and unrecognized materials are reported | Done |
+| 8 | Bulk loading | The catalogue file loads, and a stopped API load continues without repeating finished records | In review |
+| 9 | Updates | Only changed records are fetched, about every five days | In review |
+| 10 | Search endpoint | All acceptance criteria pass | In review |
+| 11 | Online database | The GitHub workflow updates it | |
 
 Tasks 3 and 4 need no network or database, so the core logic is built and tested
 before any infrastructure is involved.

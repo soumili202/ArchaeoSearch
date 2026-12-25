@@ -3,6 +3,7 @@
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     Integer,
     MetaData,
@@ -87,4 +88,39 @@ pending_artifacts = Table(
     Column("last_attempted_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("source", "source_object_id"),
     CheckConstraint("status IN ('pending', 'resolved')", name="status_is_known"),
+)
+
+# The to-do list for bulk loads: one row per museum object we know about.
+ingestion_jobs = Table(
+    "ingestion_jobs",
+    metadata,
+    Column("source", Text, primary_key=True),
+    Column("source_object_id", Text, primary_key=True),
+    Column("status", Text, nullable=False, server_default=text("'waiting'")),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("last_error", Text),
+    Column(
+        "created_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    Column(
+        "updated_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    CheckConstraint("status IN ('waiting', 'done', 'failed')", name="status_is_known"),
+)
+
+# How far we have followed each museum's changes.
+source_updates = Table(
+    "source_updates",
+    metadata,
+    Column("source", Text, primary_key=True),
+    # Every change up to this date is stored, or waiting in ingestion_jobs.
+    Column("changed_through", Date, nullable=False),
+    # When an update last ran to its end.
+    Column("checked_at", DateTime(timezone=True)),
 )

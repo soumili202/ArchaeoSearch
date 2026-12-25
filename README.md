@@ -4,8 +4,8 @@ A platform for searching, filtering and comparing archaeological artefacts from
 museum collections. It starts with Indus Valley seals from the Metropolitan
 Museum of Art.
 
-**Status: early development.** You can download records from the Met, validate them
-and save them to a local PostgreSQL database. The search API is not built yet.
+**Status: early development.** You can load the Met's catalogue into a local
+PostgreSQL database, keep it up to date, and search it through an HTTP API.
 
 ## What you need
 
@@ -72,15 +72,57 @@ You should see three tables: `artifacts`, `pending_artifacts` and
 `alembic_version`, which records the migrations that have run. The first two are
 empty until you load some records.
 
-**7. Load some seals**
+**7. Load the Met's catalogue**
+
+```bash
+uv run --env-file .env python -m app.ingestion met --catalogue
+```
+
+This downloads the file that the Met [publishes every
+week](https://github.com/metmuseum/openaccess), about 340 MB, and saves about
+500,000 records. It is safe to run again. For a quick try with four Indus seals
+instead:
 
 ```bash
 uv run --env-file .env python -m app.ingestion met 324062 324063 324064 324065
 ```
 
-This downloads four Indus seals from the Met and saves them. The numbers are Met
-object IDs, which you can find at the end of an object's page address. Running the
-command again is safe and creates no duplicates.
+**8. Start the search API**
+
+```bash
+uv run --env-file .env uvicorn app.main:app
+```
+
+Then open <http://127.0.0.1:8000/docs> to try it in the browser, or go straight to
+<http://127.0.0.1:8000/api/v1/artifacts?q=unicorn+indus>. Stop it with Ctrl+C.
+
+## Use it from Postman
+
+Start the API, then in Postman choose **Import** and enter
+`http://127.0.0.1:8000/openapi.json`. Postman creates a request for every endpoint.
+The description is generated from the code, so import it again after the API
+changes.
+
+## Keep it up to date
+
+This fetches everything that changed since the last time:
+
+```bash
+uv run --env-file .env python -m app.ingestion met --changed
+```
+
+On a Mac, this makes it automatic, about every 5 days:
+
+```bash
+scripts/schedule-updates.sh install
+```
+
+Use `status` instead of `install` to see the latest log, and `uninstall` to stop.
+The database must be running when an update starts.
+
+With an online database, GitHub can do it instead. Add the database address as a
+repository secret named `DATABASE_URL`, then run the **Update museum records**
+workflow once with the catalogue option. After that it runs by itself.
 
 ## Tests
 
@@ -106,6 +148,7 @@ uv run pytest tests/unit
 | Stop it and keep the data | `docker compose down` |
 | Open a SQL prompt | `docker compose exec db psql -U archaeosearch -d archaeosearch` |
 | Apply new migrations after pulling | `uv run --env-file .env alembic upgrade head` |
+| Fetch a whole department from the API, which adds image links (3 is Ancient West Asian Art) | `uv run --env-file .env python -m app.ingestion met --department 3` |
 | Show the current migration | `uv run --env-file .env alembic current` |
 
 To start again with an empty database, run the command below and then repeat steps
@@ -114,6 +157,9 @@ To start again with an empty database, run the command below and then repeat ste
 ```bash
 docker compose down -v
 ```
+
+Loading a department takes a while, because the Met allows only about 80 requests
+per minute. You can stop with Ctrl+C and continue later with the same command.
 
 ## Changing the tables
 
@@ -142,7 +188,9 @@ does not detect every kind of change. Then apply it and run the tests.
 |---|---|
 | `app/domain/` | What an artifact is, independent of any museum |
 | `app/ingestion/` | Downloading, cleaning, validation and the code for each museum |
-| `app/storage/` | Database tables, and the rules for writing to them |
+| `app/main.py`, `app/routers/` | The search API |
+| `app/storage/` | Database tables, and all reading and writing |
+| `.github/workflows/` | Tests on every push, and the online update schedule |
 | `migrations/` | Database changes, in order |
 | `tests/` | Unit and integration tests, with saved museum responses |
 | `docs/` | The [v1 design](docs/v1-design.md) and the reasons behind it |

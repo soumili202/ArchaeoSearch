@@ -1,0 +1,55 @@
+name: Update museum records
+
+# Needs an online PostgreSQL. Add its address as a repository secret named
+# DATABASE_URL. Until then, each run only says that the secret is missing.
+
+on:
+  schedule:
+    # Every day at 06:17 UTC. The command does nothing until 5 days have passed
+    # since the last complete update, so a failed day is made up for on the next.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      catalogue:
+        description: Load the whole catalogue file (needed once, the first time)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-museum-records
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - id: database
+        name: Check that a database is configured
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No DATABASE_URL secret, so there is nothing to update."
+          fi
+      - if: steps.database.outputs.configured
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.database.outputs.configured
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.database.outputs.configured
+        run: uv sync --locked --no-dev
+      - if: steps.database.outputs.configured
+        name: Apply migrations
+        run: uv run --locked --no-dev alembic upgrade head
+      - if: steps.database.outputs.configured && inputs.catalogue
+        name: Load the catalogue file
+        run: uv run --locked --no-dev python -m app.ingestion met --catalogue
+      - if: steps.database.outputs.configured && !inputs.catalogue
+        name: Fetch changes
+        run: uv run --locked --no-dev python -m app.ingestion met --changed --every-days 5

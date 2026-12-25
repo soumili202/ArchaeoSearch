@@ -7,7 +7,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, Engine, insert, inspect, select
 from sqlalchemy.exc import IntegrityError
 
-from app.storage.tables import artifacts, pending_artifacts
+from app.storage.tables import artifacts, metadata, pending_artifacts
 
 NOW = datetime(2026, 12, 25, 10, tzinfo=UTC)
 
@@ -47,8 +47,7 @@ def test_migrations_can_be_undone_and_reapplied(
     command.upgrade(alembic_config, "head")
     assert set(inspect(engine).get_table_names()) == {
         "alembic_version",
-        "artifacts",
-        "pending_artifacts",
+        *metadata.tables,
     }
 
 

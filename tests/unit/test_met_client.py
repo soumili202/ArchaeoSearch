@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app.ingestion.fetching import FetchError
-from app.ingestion.sources.met.client import fetch_met_record
+from app.ingestion.sources.met.client import fetch_met_record, list_met_object_ids
 from tests.met_records import met_record
 
 
@@ -53,3 +53,33 @@ def test_unreadable_update_time_is_a_fetch_failure(value: str) -> None:
 @pytest.mark.parametrize("object_id", ["", "abc", "0324062", "../search", "1?x=1"])
 def test_malformed_id_is_never_requested(object_id: str) -> None:
     assert fetch({}, object_id) == ("invalid_object_id", [])
+
+
+def list_ids(responses: dict[str, Any], departments: list[int] | None) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=responses[request.url.query.decode()])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        try:
+            return list_met_object_ids(http, departments)
+        except FetchError as error:
+            return error.reason
+
+
+def test_departments_are_listed_without_repeats() -> None:
+    responses = {
+        "departmentIds=3": {"total": 2, "objectIDs": [1, 2]},
+        "departmentIds=10": {"total": 2, "objectIDs": [2, 3]},
+        "departmentIds=99": {"total": 0, "objectIDs": None},
+    }
+
+    assert list_ids(responses, [3, 10, 99]) == ["1", "2", "3"]
+
+
+def test_whole_museum_is_one_request() -> None:
+    assert list_ids({"": {"total": 1, "objectIDs": [7]}}, None) == ["7"]
+
+
+@pytest.mark.parametrize("ids", ["1", ["1"], [None], {"a": 1}])
+def test_unexpected_list_is_an_error(ids: Any) -> None:
+    assert list_ids({"": {"objectIDs": ids}}, None) == "invalid_body"

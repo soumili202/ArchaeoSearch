@@ -6,6 +6,7 @@ from typing import Any
 
 from app.domain.artifact import Source
 from app.ingestion.contracts import RawRecord
+from app.ingestion.sources.met.catalogue import read_met_catalogue
 
 FIXTURES = Path(__file__).parent / "fixtures" / "met"
 
@@ -37,3 +38,11 @@ def invalid_met_record() -> RawRecord:
         tags=None,
     )
     return record.model_copy(update={"source_object_id": "999999999"})
+
+
+def catalogue_record(object_id: int) -> RawRecord:
+    """The same object, as a row of the Met's published catalogue file."""
+    for record in read_met_catalogue(FIXTURES / "catalogue.csv"):
+        if isinstance(record, RawRecord) and record.source_object_id == str(object_id):
+            return record
+    raise LookupError(object_id)

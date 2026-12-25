@@ -42,6 +42,7 @@ def test_success_needs_one_request() -> None:
         lambda: httpx.Response(500),
         lambda: httpx.Response(503),
         lambda: httpx.Response(429),
+        lambda: httpx.Response(403),
         lambda: httpx.ReadTimeout("slow"),
         lambda: httpx.ConnectError("offline"),
     ],
@@ -67,7 +68,7 @@ def test_retries_stop_eventually(failure: Callable[[], Reply], reason: str) -> N
     ("response", "reason"),
     [
         (httpx.Response(404, json={"message": "not found"}), "not_found"),
-        (httpx.Response(403), "http_403"),
+        (httpx.Response(400), "http_400"),
         (httpx.Response(301), "http_301"),
         (httpx.Response(200, text="<html>"), "invalid_body"),
         (httpx.Response(200, json=[1]), "invalid_body"),

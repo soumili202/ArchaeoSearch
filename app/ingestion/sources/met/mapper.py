@@ -1,4 +1,10 @@
-"""Convert Met Collection API records to source-neutral artifacts."""
+"""Convert Met records to source-neutral artifacts.
+
+A payload is either an API response or a row of the published catalogue file. They
+hold the same facts under different names, so both become a _MetObject first.
+"""
+
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -44,7 +50,10 @@ def map_met_record(record: RawRecord) -> Artifact:
     The artifact takes its ID from the payload, so validation can compare it with
     the ID that was requested.
     """
-    met = _MetObject.model_validate(record.raw_payload)
+    if "Object ID" in record.raw_payload:
+        met = _from_catalogue_row(record.raw_payload)
+    else:
+        met = _MetObject.model_validate(record.raw_payload)
     material_raw = clean_text(met.medium)
 
     return Artifact(
@@ -64,6 +73,29 @@ def map_met_record(record: RawRecord) -> Artifact:
         image_url=clean_text(met.primaryImage) if met.isPublicDomain else None,
         metadata_license=METADATA_LICENSE,
         image_rights=_image_rights(met.isPublicDomain),
+    )
+
+
+def _from_catalogue_row(row: dict[str, Any]) -> _MetObject:
+    """Rename a row's columns. Every value is text, and blank means unknown."""
+    known = {column: value for column, value in row.items() if value != ""}
+    link = known.get("Link Resource")
+    return _MetObject.model_validate(
+        {
+            "objectID": known.get("Object ID"),
+            "objectURL": link and link.replace("http://", "https://", 1),
+            "title": known.get("Title"),
+            "objectName": known.get("Object Name"),
+            "culture": known.get("Culture"),
+            "period": known.get("Period"),
+            "objectBeginDate": known.get("Object Begin Date"),
+            "objectEndDate": known.get("Object End Date"),
+            "medium": known.get("Medium"),
+            "tags": [{"term": term} for term in known.get("Tags", "").split("|")],
+            "dimensions": known.get("Dimensions"),
+            "isPublicDomain": known.get("Is Public Domain"),
+        },
+        strict=False,
     )
 
 
