@@ -419,7 +419,8 @@ sequenceDiagram
 ```
 
 Each record is processed independently **[Proposed]**: one bad record never
-stops the others, and each record gets its own short transaction.
+stops the others, and each record gets its own short transaction. The catalogue file
+load is the exception: it commits ready records in batches (section 12.3).
 
 ### 6.2 Contract rules
 
@@ -901,7 +902,8 @@ rejected. If no row is changed, storage reports the record as skipped.
 
 Some decisions involve both tables, such as whether a newer version
 has failed. A single statement cannot protect those, so each write first takes a
-short PostgreSQL advisory lock for that one source object. Writers of the same
+short PostgreSQL advisory lock for each source object it writes. A batch takes its
+locks in a fixed order, so two batches cannot deadlock. Writers of the same
 object take turns. Writers of other objects, and all searches, are unaffected.
 
 ### 10.5 Promotion from pending
@@ -1106,6 +1108,10 @@ long, and beyond that the record is left for a later run.
   API except image links. Rows are stored unchanged in `raw_payload`, and the mapper
   recognizes them by their "Object ID" column. File times have no fractions of a
   second, so an API version of the same change counts as newer and replaces it.
+  Ready records are saved 200 per transaction, because one commit and several round
+  trips per record dominated the load time. The version rules still apply to each
+  record. If PostgreSQL cannot hold a value in a batch, its records are saved one at a
+  time, so only the bad one fails.
 - **Updates:** ask the API for objects changed since `source_updates.changed_through`,
   less one day of overlap. The changed IDs are queued in the same transaction that
   moves the date forward, so a crash cannot lose a change. A failing ID is tried in

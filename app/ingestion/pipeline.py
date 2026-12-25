@@ -1,6 +1,6 @@
 """Run the processing stages in order, then store the decision."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -19,6 +19,7 @@ from app.storage.ingestion_store import (
     Outcome,
     ReceivedVersion,
     save_artifact,
+    save_artifacts,
     save_pending,
 )
 
@@ -53,12 +54,7 @@ def store_result(
     engine: Engine, record: RawRecord, result: ValidationResult
 ) -> Outcome:
     """Save the decision about a record in its own short transaction."""
-    version = ReceivedVersion(
-        raw_payload=record.raw_payload,
-        source_updated_at=record.source_updated_at,
-        processing_version=PROCESSING_VERSION,
-        fetched_at=record.fetched_at,
-    )
+    version = _version(record)
     if result.status is ValidationStatus.READY and result.artifact is not None:
         return save_artifact(engine, result.artifact, version)
 
@@ -71,4 +67,22 @@ def store_result(
         failure_reasons=[reason.value for reason in result.failure_reasons],
         # Without a licence we accept, we may not keep showing the old version.
         withdraw=FailureReason.INCOMPATIBLE_METADATA_LICENSE in result.failure_reasons,
+    )
+
+
+def store_ready(
+    engine: Engine, ready: Sequence[tuple[RawRecord, Artifact]]
+) -> list[Outcome]:
+    """Save records that passed validation, all in one transaction or not at all."""
+    return save_artifacts(
+        engine, [(artifact, _version(record)) for record, artifact in ready]
+    )
+
+
+def _version(record: RawRecord) -> ReceivedVersion:
+    return ReceivedVersion(
+        raw_payload=record.raw_payload,
+        source_updated_at=record.source_updated_at,
+        processing_version=PROCESSING_VERSION,
+        fetched_at=record.fetched_at,
     )
