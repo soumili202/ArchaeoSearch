@@ -4,10 +4,8 @@ A platform for searching, filtering and comparing archaeological artefacts from
 museum collections. It starts with Indus Valley seals from the Metropolitan
 Museum of Art.
 
-**Status: early development.** The code can turn a saved museum record into a
-clean, validated artifact, and the database tables exist. Downloading records,
-saving them and the search API are not built yet, so there is no application to
-run so far. You can set up the database and run the tests.
+**Status: early development.** You can download records from the Met, validate them
+and save them to a local PostgreSQL database. The search API is not built yet.
 
 ## What you need
 
@@ -72,7 +70,17 @@ docker compose exec db psql -U archaeosearch -d archaeosearch -c '\dt'
 
 You should see three tables: `artifacts`, `pending_artifacts` and
 `alembic_version`, which records the migrations that have run. The first two are
-empty for now.
+empty until you load some records.
+
+**7. Load some seals**
+
+```bash
+uv run --env-file .env python -m app.ingestion met 324062 324063 324064 324065
+```
+
+This downloads four Indus seals from the Met and saves them. The numbers are Met
+object IDs, which you can find at the end of an object's page address. Running the
+command again is safe and creates no duplicates.
 
 ## Tests
 
@@ -133,8 +141,8 @@ does not detect every kind of change. Then apply it and run the tests.
 | Path | Contents |
 |---|---|
 | `app/domain/` | What an artifact is, independent of any museum |
-| `app/ingestion/` | Cleaning, search text, validation and the museum mappers |
-| `app/storage/` | Database tables |
+| `app/ingestion/` | Downloading, cleaning, validation and the code for each museum |
+| `app/storage/` | Database tables, and the rules for writing to them |
 | `migrations/` | Database changes, in order |
 | `tests/` | Unit and integration tests, with saved museum responses |
 | `docs/` | The [v1 design](docs/v1-design.md) and the reasons behind it |

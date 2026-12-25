@@ -503,7 +503,7 @@ as a licence we cannot use.
 Without the second one, a fix to our material rules would never reach records the
 museum has not edited, because they would look unchanged.
 
-**[Proposed]** It is a whole number defined in one place in the code. Increase it
+It is a whole number defined in one place, `app/ingestion/pipeline.py`. Increase it
 whenever a change to mapping, normalization, search text or validation could
 alter the stored result. Forgetting to increase it is the main risk, so it
 belongs in the review checklist for those modules.
@@ -584,12 +584,13 @@ An empty result is safe because nothing is lost. A wrong result would mislead a
 researcher. The list grows as real records require it.
 
 **How the list grows.** Each ingestion run ends with a report of material texts
-that were not recognized, with record counts, and of leftover words in partly
-recognized texts, such as "silver" in "Steatite with silver inlay". A person
+that contain words nobody has reviewed, such as "silver" in "Steatite with silver
+inlay", with record counts. Reviewed words that are not materials, such as "burnt",
+go in a second list so that they are not reported again. A person
 decides which words join the list, then `processing_version` is increased so stored
 records can be processed again. Words are never added automatically, because that
 would turn "burnt" into a material. AI may suggest words later, but a person still
-approves them. The report is built in task 7.
+approves them.
 
 ### 7.5 Controlled values [Open]
 
@@ -727,7 +728,7 @@ may be a failed update to an artifact that is still being served.
 
 Contains only records that passed validation.
 
-Types and nullability are **[Proposed]**. The columns come from the agreed design,
+The columns come from the agreed design,
 with `processing_version`, `withdrawn_at`, `created_at` and `updated_at` added.
 
 | Column | Type | Null | Notes |
@@ -764,7 +765,7 @@ Constraints:
 - Primary key on `id`.
 - Unique on (`source`, `source_object_id`). **This is what makes ingestion
   idempotent**, even if two ingestion processes run at once.
-- **[Proposed]** Checks that `search_text` is not blank and that `date_start` is not
+- Checks that `search_text` is not blank and that `date_start` is not
   later than `date_end`. The application validates first, and the database is a
   second line of defence.
 
@@ -780,7 +781,7 @@ Contains records we received but could not accept.
 | `raw_payload` | jsonb | No | Allows reprocessing without fetching |
 | `missing_fields` | text[] | No | |
 | `failure_reasons` | text[] | No | |
-| `status` | text | No | `pending` or `resolved` **[Proposed]** |
+| `status` | text | No | `pending` or `resolved` |
 | `source_updated_at` | timestamptz | Yes | |
 | `processing_version` | integer | No | The version that rejected it |
 | `fetched_at` | timestamptz | No | |
@@ -817,7 +818,7 @@ holding a newer failed one, and two tables express that directly.
 
 ### 9.5 Identity
 
-- **Internal `id`** is a UUID used in our API and links. **[Proposed]** Generate it
+- **Internal `id`** is a UUID used in our API and links. Generate it
   with PostgreSQL 18's built-in `uuidv7()`, whose values sort roughly by creation
   time.
 - **Source identity** is (`source`, `source_object_id`), used to recognize a record
@@ -879,9 +880,9 @@ When a valid record arrives, compare it with the stored one:
 | Incoming is older | Any | Skip. It is stale |
 | Same | Incoming is newer | Replace. Our logic improved |
 | Same | Same | No content change. Update `last_fetched_at` |
-| Same | Incoming is older | Skip **[Proposed]**. Old code must not undo newer work |
+| Same | Incoming is older | Skip. Old code must not undo newer work |
 | Incoming is newer | Same or newer | Replace |
-| Incoming is newer | Older | Replace **[Proposed]**. Current facts matter most, and the row can be reprocessed later |
+| Incoming is newer | Older | Replace. Current facts matter most, and the row can be reprocessed later |
 
 ### 10.4 The comparison must be atomic
 
@@ -895,6 +896,11 @@ The check and the write must therefore be **one database statement**. PostgreSQL
 `INSERT ... ON CONFLICT ... DO UPDATE` accepts a condition. It locks the existing
 row and checks the condition against its latest version, so the stale write is
 rejected. If no row is changed, storage reports the record as skipped.
+
+Some decisions involve both tables, such as whether a newer version
+has failed. A single statement cannot protect those, so each write first takes a
+short PostgreSQL advisory lock for that one source object. Writers of the same
+object take turns. Writers of other objects, and all searches, are unaffected.
 
 ### 10.5 Promotion from pending
 
@@ -912,7 +918,7 @@ If a new version of a published record fails validation:
 
 The exception is a record we may no longer publish, described next.
 
-**[Proposed]** A failed version older than the published one is ignored, since it
+A failed version older than the published one is ignored, since it
 could never be promoted. If two processes race and such a pending row is still
 written, it is harmless: search never reads it.
 
@@ -922,9 +928,10 @@ If a record may no longer be published, for example because its metadata licence
 changed, set `withdrawn_at` instead of deleting the row. Search excludes withdrawn
 rows.
 
-Keeping the row preserves its public `id`. **[Proposed]** If the record becomes
+Keeping the row preserves its public `id`. If the record becomes
 publishable again, a valid update clears `withdrawn_at` and existing links work
-again.
+again. Reprocessing an older version does not clear it while a newer version is
+still pending.
 
 A museum returning 404 for a known object is **not** treated as withdrawal in v1.
 It could be temporary, and the correct response is **[Open]**.
@@ -1075,7 +1082,9 @@ fill it with entries that contain no record.
 | Other 4xx | No | Our request is wrong |
 | 200 with a body that is not a JSON object | No | Log as a fetch failure |
 
-Every request has a timeout. v1 fetches one record at a time, which stays far below
+Every request has a 20 second timeout. There are up to three retries, after 1, 2
+and 4 seconds. If the server asks for a delay of up to 60 seconds we wait that
+long, and beyond that the record is left for a later run. v1 fetches one record at a time, which stays far below
 the Met's requested limit without any rate-limiting code.
 
 ### 12.3 Partial runs
@@ -1152,7 +1161,7 @@ for a motif whose meaning is debated, not a settled identification.
 | PostgreSQL 18 | Database, through `compose.yaml` | Running |
 | FastAPI | Search API | Added in task 8 |
 | SQLAlchemy and Alembic | Database access and migrations | Added in task 5 |
-| An HTTP client **[Proposed: httpx]** | Museum requests | Added in task 7 |
+| httpx | Museum requests | Added in task 7 |
 
 Dependencies are added by the task that first needs them.
 
@@ -1200,7 +1209,7 @@ One command takes the source as an argument. Met and Cleveland still run as
 separate, independent processes, without two copies of the startup code.
 
 **[Proposed]** The command exits with a non-zero status if any record could not be
-fetched, so that a future scheduler can notice.
+fetched or stored, so that a future scheduler can notice.
 
 ### 14.4 Logging [Proposed]
 
@@ -1210,7 +1219,8 @@ Log one line per record with its source, object ID and outcome, then a summary:
 met 324062 inserted
 met 324063 unchanged
 met 999999999 fetch_failed reason=not_found
-summary inserted=1 updated=0 unchanged=1 skipped=0 pending=0 fetch_failed=1
+summary inserted=1 updated=0 unchanged=1 skipped=0 pending=0 fetch_failed=1 store_failed=0
+review material "Steatite, silver" records=2 words=silver
 ```
 
 These counts are what later metrics would measure.
@@ -1335,8 +1345,7 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 
 | Question | Needed by |
 |---|---|
-| Synchronous or asynchronous database access. **[Proposed]** Start synchronous because it is simpler, and change only if measurements justify it | Task 5 |
-| Exact timeout and retry values | Task 7 |
+| Synchronous or asynchronous database access. **[Proposed]** Synchronous for now because it is simpler, and change only if measurements justify it. Storage in task 6 is synchronous | Task 8 |
 | Vocabularies for type, civilization, period and material | Cleveland |
 | Fallback for sources without update times | A source that needs it |
 | What to do when a known object starts returning 404 | Scheduled ingestion |
@@ -1366,9 +1375,9 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 | 2 | Python environment and contracts | `RawRecord` and `Artifact` pass their tests | Done |
 | 3 | Met mapper and normalization | All four fixtures produce correct artifacts | Done |
 | 4 | Search text and validation | Seeds are ready, and the invalid fixture is pending with its reason | Done |
-| 5 | Tables and first migration | An empty database can be built from the repository | In review |
-| 6 | Storage | The write rules in section 10 pass against PostgreSQL | |
-| 7 | Met client and command | The four seeds load from the live API, and unrecognized materials are reported | |
+| 5 | Tables and first migration | An empty database can be built from the repository | Done |
+| 6 | Storage | The write rules in section 10 pass against PostgreSQL | Done |
+| 7 | Met client and command | The four seeds load from the live API, and unrecognized materials are reported | In review |
 | 8 | Search endpoint | All acceptance criteria pass | |
 
 Tasks 3 and 4 need no network or database, so the core logic is built and tested

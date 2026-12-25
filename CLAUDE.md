@@ -87,8 +87,8 @@ yet. If the two files disagree on a confirmed decision, this file wins.
 
 ## Status
 PostgreSQL runs locally through `compose.yaml`. The contracts, normalization,
-Met mapper, search text, validation, database tables and first migration exist.
-Nothing writes to the tables yet, and there is no ingestion command or API.
+Met mapper, search text, validation, database tables, storage, Met client and
+ingestion command exist. There is no API yet.
 
 ## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
@@ -105,9 +105,10 @@ Tasks, in order:
 2. Python environment and pipeline contracts. (Done)
 3. Met mapper and normalization, from saved fixtures. (Done)
 4. Search text and validation. (Done)
-5. Database tables and first migration. (In review)
-6. Idempotent storage and pending handling.
-7. Met client and ingestion command, including a report of unrecognized materials.
+5. Database tables and first migration. (Done)
+6. Idempotent storage and pending handling. (Done)
+7. Met client and ingestion command, including a report of unrecognized
+   materials. (In review)
 8. Search endpoint and end-to-end test.
 
 ## Conventions

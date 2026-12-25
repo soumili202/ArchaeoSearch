@@ -5,7 +5,14 @@ import re
 # Extend this list when a real record needs it.
 RECOGNIZED_MATERIALS = ("kaolin", "steatite")
 
-_UNCERTAINTY = re.compile(r"\?|\b(?:possibly|probably|perhaps|maybe)\b", re.IGNORECASE)
+# Words we have reviewed that are not materials. This only quiets the report of
+# unreviewed words, and never changes a stored record.
+NOT_MATERIALS = ("and", "brown", "burnt", "glazed", "light", "with")
+
+_UNCERTAIN_WORDS = ("possibly", "probably", "perhaps", "maybe")
+_UNCERTAINTY = re.compile(
+    rf"\?|\b(?:{'|'.join(_UNCERTAIN_WORDS)})\b", re.IGNORECASE
+)
 
 
 def clean_text(value: str | None) -> str | None:
@@ -39,3 +46,10 @@ def recognize_materials(material_raw: str | None) -> list[str]:
         # Whole words only, so "steatite-like" is not reported as steatite.
         if re.search(rf"(?<![\w-]){material}(?![\w-])", material_raw, re.IGNORECASE)
     ]
+
+
+def unreviewed_material_words(material_raw: str) -> list[str]:
+    """Return the words that are in neither of our lists, for a person to review."""
+    reviewed = {*RECOGNIZED_MATERIALS, *NOT_MATERIALS, *_UNCERTAIN_WORDS}
+    words = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", material_raw.lower())
+    return [word for word in dict.fromkeys(words) if word not in reviewed]

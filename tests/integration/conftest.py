@@ -10,6 +10,8 @@ from alembic.config import Config
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
 
+from app.storage.tables import metadata
+
 # Matches compose.yaml, with a separate database so tests never touch real data.
 TEST_DATABASE_URL = make_url(
     os.environ.get(
@@ -64,3 +66,12 @@ def connection(engine: Engine) -> Iterator[Connection]:
     with engine.connect() as connection:
         yield connection
         connection.rollback()
+
+
+@pytest.fixture
+def clean_engine(engine: Engine) -> Iterator[Engine]:
+    """An engine for tests that commit. The tables are emptied afterwards."""
+    yield engine
+    with engine.begin() as connection:
+        for table in metadata.sorted_tables:
+            connection.execute(table.delete())
