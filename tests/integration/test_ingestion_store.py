@@ -11,6 +11,7 @@ from app.storage.ingestion_store import (
     Outcome,
     ReceivedVersion,
     save_artifact,
+    save_artifacts,
     save_pending,
 )
 from app.storage.tables import artifacts, pending_artifacts
@@ -33,6 +34,10 @@ def version(
 def publish(
     engine: Engine, received: ReceivedVersion, title: str = "Seal", **fields: Any
 ) -> Outcome:
+    return save_artifact(engine, artifact(title, **fields), received)
+
+
+def artifact(title: str = "Seal", **fields: Any) -> Artifact:
     values = {
         "source": Source.MET,
         "source_object_id": "1",
@@ -41,14 +46,19 @@ def publish(
         "metadata_license": "CC0",
         "search_text": title,
     }
-    return save_artifact(engine, Artifact(**(values | fields)), received)
+    return Artifact(**(values | fields))
 
 
-def fail(engine: Engine, received: ReceivedVersion, withdraw: bool = False) -> Outcome:
+def fail(
+    engine: Engine,
+    received: ReceivedVersion,
+    withdraw: bool = False,
+    object_id: str = "1",
+) -> Outcome:
     return save_pending(
         engine,
         source="met",
-        source_object_id="1",
+        source_object_id=object_id,
         version=received,
         missing_fields=["source_url"],
         failure_reasons=["invalid_source_url"],
@@ -261,3 +271,107 @@ def test_stale_write_loses_to_a_newer_one_in_progress(clean_engine: Engine) -> N
         assert stale.result(timeout=10) is Outcome.SKIPPED
 
     assert rows(clean_engine, artifacts)[0].title == "Newest"
+
+
+def test_a_batch_decides_each_record_on_its_own(
+    clean_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    stored = {
+        "older": version(DAY_1),
+        "same": version(DAY_2),
+        "newer": version(DAY_2 + timedelta(days=1)),
+        "undated": version(None),
+    }
+    for object_id, received in stored.items():
+        publish(clean_engine, received, "Old", source_object_id=object_id)
+
+    names = ["newer", "new", "same", "undated", "older"]
+    outcomes = save_artifacts(
+        clean_engine,
+        [
+            (artifact("New", source_object_id=name), version(DAY_2, fetched=DAY_2))
+            for name in names
+        ],
+    )
+
+    assert dict(zip(names, outcomes, strict=True)) == {
+        "newer": Outcome.SKIPPED,
+        "new": Outcome.INSERTED,
+        "same": Outcome.UNCHANGED,
+        "undated": Outcome.SKIPPED,
+        "older": Outcome.UPDATED,
+    }
+    saved = {row.source_object_id: row for row in rows(clean_engine, artifacts)}
+    assert {name: row.title for name, row in saved.items()} == {
+        "newer": "Old",
+        "new": "New",
+        "same": "Old",
+        "undated": "Old",
+        "older": "New",
+    }
+    assert saved["same"].last_fetched_at == DAY_2
+    assert saved["newer"].last_fetched_at == DAY_1
+    assert "met undated kept in artifacts" in caplog.text
+    assert "met newer kept" not in caplog.text
+
+
+def test_a_batch_restores_only_records_without_a_newer_failure(
+    clean_engine: Engine,
+) -> None:
+    for object_id, failed in [("fixed", DAY_1), ("still-failing", DAY_2)]:
+        publish(clean_engine, version(DAY_1), source_object_id=object_id)
+        fail(clean_engine, version(failed, 1), withdraw=True, object_id=object_id)
+
+    save_artifacts(
+        clean_engine,
+        [
+            (artifact(source_object_id=object_id), version(DAY_1, 2))
+            for object_id in ("fixed", "still-failing")
+        ],
+    )
+
+    pending = {
+        row.source_object_id: row.status
+        for row in rows(clean_engine, pending_artifacts)
+    }
+    withdrawn = {
+        row.source_object_id: row.withdrawn_at is not None
+        for row in rows(clean_engine, artifacts)
+    }
+    assert pending == {"fixed": "resolved", "still-failing": "pending"}
+    assert withdrawn == {"fixed": False, "still-failing": True}
+
+
+def test_a_failed_batch_changes_nothing(clean_engine: Engine) -> None:
+    fail(clean_engine, version(processing=1))
+
+    with pytest.raises(IntegrityError):
+        save_artifacts(
+            clean_engine,
+            [
+                (artifact(), version(processing=2)),
+                (artifact(source_object_id="2", search_text=" "), version()),
+            ],
+        )
+
+    assert rows(clean_engine, artifacts) == []
+    assert rows(clean_engine, pending_artifacts)[0].status == "pending"
+
+
+def test_a_batch_refuses_the_same_object_twice(clean_engine: Engine) -> None:
+    with pytest.raises(ValueError, match="twice"):
+        save_artifacts(clean_engine, [(artifact(), version())] * 2)
+
+
+def test_overlapping_batches_do_not_deadlock(clean_engine: Engine) -> None:
+    batch = [(artifact(source_object_id=str(n)), version()) for n in range(200)]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [
+            pool.submit(save_artifacts, clean_engine, batch[::direction])
+            for direction in [1, -1] * 10
+        ]
+        outcomes = [o for future in futures for o in future.result(timeout=30)]
+
+    assert outcomes.count(Outcome.INSERTED) == 200
+    assert outcomes.count(Outcome.UNCHANGED) == 19 * 200

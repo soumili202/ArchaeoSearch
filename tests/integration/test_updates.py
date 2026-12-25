@@ -1,5 +1,7 @@
 """The catalogue file load, and the updates that follow it."""
 
+import csv
+import io
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -23,14 +25,20 @@ TODAY = datetime.now(UTC).date()
 class FakeMet:
     """Serves the catalogue file, the changed list and single objects."""
 
-    def __init__(self, changed: list[int], broken: tuple[int, ...] = ()) -> None:
+    def __init__(
+        self,
+        changed: list[int],
+        broken: tuple[int, ...] = (),
+        catalogue: bytes | None = None,
+    ) -> None:
         self.changed = changed
+        self.catalogue = catalogue or (FIXTURES / "catalogue.csv").read_bytes()
         self.broken = broken
         self.requests: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.host.startswith("media."):
-            return httpx.Response(200, content=(FIXTURES / "catalogue.csv").read_bytes())
+            return httpx.Response(200, content=self.catalogue)
         last = request.url.path.rsplit("/", 1)[-1]
         self.requests.append(request.url.query.decode() or last)
         if last == "objects":
@@ -167,13 +175,80 @@ def test_update_needs_a_first_load(
     assert "load the catalogue first" in capsys.readouterr().err
 
 
+def catalogue_file(changes: list[dict[str, str]]) -> bytes:
+    """A file with one copy of a real row for each set of changed columns."""
+    text = (FIXTURES / "catalogue.csv").read_text("utf-8-sig")
+    rows = csv.DictReader(io.StringIO(text))
+    row = next(rows)
+    file = io.StringIO()
+    writer = csv.DictWriter(file, rows.fieldnames or [])
+    writer.writeheader()
+    writer.writerows(row | change for change in changes)
+    return file.getvalue().encode()
+
+
+def test_file_larger_than_a_batch_is_loaded_completely(
+    clean_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(catalogue, "RECORDS_PER_BATCH", 10)
+    # Object 5 is listed twice, so both rows must not reach one batch.
+    ids = [*range(1, 26), 5]
+    file = catalogue_file([{"Object ID": str(i)} for i in ids])
+
+    assert FakeMet(changed=[], catalogue=file).run("--catalogue") == 0
+
+    assert len(image_urls(clean_engine)) == 25
+    assert (
+        "summary inserted=25 updated=0 unchanged=1 skipped=0 pending=0 "
+        "fetch_failed=0 store_failed=0" in caplog.messages
+    )
+
+
+def test_repeated_object_in_one_batch_keeps_the_newest_row(
+    clean_engine: Engine,
+) -> None:
+    file = catalogue_file(
+        [
+            {"Object ID": "1", "Title": "Old", "Metadata Date": "1/1/2025 1:00:00 AM"},
+            {"Object ID": "1", "Title": "New", "Metadata Date": "1/2/2025 1:00:00 AM"},
+        ]
+    )
+
+    assert FakeMet(changed=[], catalogue=file).run("--catalogue") == 0
+
+    with clean_engine.connect() as connection:
+        assert connection.scalars(select(artifacts.c.title)).all() == ["New"]
+
+
+def test_unstorable_row_does_not_affect_the_rest_of_its_batch(
+    clean_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    file = catalogue_file(
+        [
+            {"Object ID": "1"},
+            {"Object ID": "2", "Title": "PostgreSQL cannot hold \0"},
+            {"Object ID": "3"},
+        ]
+    )
+
+    assert FakeMet(changed=[], catalogue=file).run("--catalogue") == 1
+
+    assert sorted(image_urls(clean_engine)) == ["1", "3"]
+    assert (
+        "summary inserted=2 updated=0 unchanged=0 skipped=0 pending=0 "
+        "fetch_failed=0 store_failed=1" in caplog.messages
+    )
+
+
 def test_storage_failure_stops_the_file_load(
     clean_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def broken(*arguments: object) -> None:
         raise RuntimeError("bug")
 
-    monkeypatch.setattr(catalogue, "save_record", broken)
+    monkeypatch.setattr(catalogue, "save_records", broken)
     with pytest.raises(RuntimeError, match="bug"):
         FakeMet(changed=[]).run("--catalogue")
 

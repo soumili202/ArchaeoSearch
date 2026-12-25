@@ -1,19 +1,19 @@
-"""Ingest a short list of records one at a time, and report what happened."""
+"""Save records, ingest a short list of them, and report what happened."""
 
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 import httpx
 from sqlalchemy import Engine
 from sqlalchemy.exc import DataError
 
-from app.domain.artifact import Source
-from app.ingestion.contracts import RawRecord
+from app.domain.artifact import Artifact, Source
+from app.ingestion.contracts import RawRecord, ValidationStatus
 from app.ingestion.fetching import FetchError
 from app.ingestion.normalization import unreviewed_material_words
-from app.ingestion.pipeline import process_record, store_result
+from app.ingestion.pipeline import process_record, store_ready, store_result
 from app.ingestion.sources.met.client import fetch_met_record
 from app.storage.ingestion_store import Outcome
 
@@ -111,6 +111,35 @@ def save_record(engine: Engine, record: RawRecord, report: Report) -> str | None
         reasons = ",".join(result.failure_reasons)
         logger.info("%s %s%s", name, outcome, f" reasons={reasons}" if reasons else "")
     return None
+
+
+def save_records(engine: Engine, records: Sequence[RawRecord], report: Report) -> None:
+    """Process records, and store those that are ready in one transaction.
+
+    One commit for many records is much faster than one each. An object may appear
+    only once.
+    """
+    ready: list[tuple[RawRecord, Artifact]] = []
+    one_at_a_time: list[RawRecord] = []
+    for record in records:
+        result = process_record(record)
+        if result.status is ValidationStatus.READY and result.artifact is not None:
+            ready.append((record, result.artifact))
+        else:
+            one_at_a_time.append(record)
+
+    try:
+        outcomes = store_ready(engine, ready)
+    except DataError:
+        # PostgreSQL cannot hold a value in one of them, so it refused them all.
+        # Saving them separately finds the bad one and keeps the rest.
+        one_at_a_time += [record for record, _ in ready]
+    else:
+        for (_, artifact), outcome in zip(ready, outcomes, strict=True):
+            report.add(outcome, material_raw=artifact.material_raw)
+
+    for record in one_at_a_time:
+        save_record(engine, record, report)
 
 
 def ingest(

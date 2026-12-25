@@ -16,7 +16,7 @@ from sqlalchemy import Engine
 from app.domain.artifact import Source
 from app.ingestion.contracts import RawRecord
 from app.ingestion.fetching import FetchError
-from app.ingestion.run import FETCH_FAILED, Report, save_record
+from app.ingestion.run import FETCH_FAILED, Report, save_records
 from app.ingestion.sources.met.catalogue import (
     download_met_catalogue,
     read_met_catalogue,
@@ -26,7 +26,8 @@ from app.storage.job_store import only_load, set_changed_through
 logger = logging.getLogger(__name__)
 
 PROCESSORS = 4
-MAX_RECORDS_IN_MEMORY = 200
+RECORDS_PER_BATCH = 200
+MAX_BATCHES_IN_MEMORY = 2 * PROCESSORS
 PROGRESS_EVERY_RECORDS = 25_000
 
 
@@ -66,18 +67,25 @@ def load_catalogue(engine: Engine, http: httpx.Client, source: Source) -> bool:
 def _save_all(
     engine: Engine, records: Iterator[RawRecord | FetchError], report: Report
 ) -> date | None:
-    """Save records on several threads. Return the newest change date seen."""
-    free_slots = threading.BoundedSemaphore(MAX_RECORDS_IN_MEMORY)
+    """Save records in batches on several threads. Return the newest change date."""
+    free_slots = threading.BoundedSemaphore(MAX_BATCHES_IN_MEMORY)
     failures: list[BaseException] = []
     newest: date | None = None
     started = time.monotonic()
 
-    def finished(future: Future[str | None]) -> None:
+    def finished(future: Future[None]) -> None:
         if error := future.exception():
             failures.append(error)
         free_slots.release()
 
     with ThreadPoolExecutor(PROCESSORS) as pool:
+
+        def save(records: list[RawRecord]) -> None:
+            free_slots.acquire()
+            future = pool.submit(save_records, engine, records, report)
+            future.add_done_callback(finished)
+
+        batch: dict[str, RawRecord] = {}
         for number, record in enumerate(records, start=1):
             if failures:
                 break
@@ -91,8 +99,13 @@ def _save_all(
             if record.source_updated_at is not None:
                 changed = record.source_updated_at.date()
                 newest = changed if newest is None else max(newest, changed)
-            free_slots.acquire()
-            pool.submit(save_record, engine, record, report).add_done_callback(finished)
+            # A batch cannot hold the same object twice.
+            if len(batch) == RECORDS_PER_BATCH or record.source_object_id in batch:
+                save(list(batch.values()))
+                batch = {}
+            batch[record.source_object_id] = record
+        if batch and not failures:
+            save(list(batch.values()))
     if failures:
         raise failures[0]
     return newest
