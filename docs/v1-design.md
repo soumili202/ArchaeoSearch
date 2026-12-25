@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Scope | Phase 1, first milestone: the Met end-to-end slice |
-| State | Design agreed in outline. Implementation has not started |
+| State | Design agreed in outline. Implementation is in progress |
 | Last updated | 2026-12-25 |
 | Short version | [`CLAUDE.md`](../CLAUDE.md) holds the agreed decisions in brief |
 
@@ -20,7 +20,7 @@ If this document and `CLAUDE.md` disagree on a confirmed decision, `CLAUDE.md`
 wins and this document needs fixing.
 
 This document describes behaviour, contracts and rules. It leaves out finished
-code on purpose, because the owner writes the important logic.
+code on purpose, because the code itself is the best record of that.
 
 ## Contents
 
@@ -484,11 +484,11 @@ Meaning: "This is our decision, and why."
 | Field | Type | Notes |
 |---|---|---|
 | `status` | `ready` or `pending` | |
-| `artifact` | Artifact | **[Proposed]** Can be absent if mapping itself failed |
+| `artifact` | Artifact | Can be absent if mapping itself failed |
 | `missing_fields` | List of field names | For example `source_url` |
 | `failure_reasons` | List of reasons | For example `no_meaningful_search_text` |
 
-**[Proposed]** Failure reasons are stable codes instead of sentences. Codes can be
+Failure reasons are stable codes instead of sentences. Codes can be
 counted, filtered and tested, while wording is free to change.
 
 `missing_fields` says which required fields are absent. `failure_reasons` says
@@ -543,7 +543,7 @@ The Met mapper chooses the fields and calls the shared normalization functions.
 | `metadata_license` | None | CC0, from documented Met policy |
 | `image_rights` | `isPublicDomain` | Decided per object |
 
-**[Proposed]** If the payload's `objectID` does not match the ID that was
+If the payload's `objectID` does not match the ID that was
 requested, the record fails validation instead of being stored under either ID.
 
 ### 7.3 Normalization rules
@@ -553,8 +553,8 @@ requested, the record fails validation instead of being stored under either ID.
 | Missing values | `null`, empty text and whitespace-only text all become unknown |
 | Missing lists | `null` and `[]` both become an empty list |
 | Whitespace | Trim the ends and collapse line breaks and repeated spaces |
-| Dates | Keep whole years. **[Proposed]** A start later than its end is a validation failure |
-| List items | **[Proposed]** Drop blanks and duplicates, and keep source order |
+| Dates | Keep whole years. A start later than its end is a validation failure |
+| List items | Drop blanks and duplicates, and keep source order |
 
 Rules that protect meaning:
 
@@ -569,7 +569,7 @@ Rules that protect meaning:
 "Steatite, burnt, glazed" mixes a material, a treatment and a finish. Splitting on
 commas would wrongly produce a material called "burnt".
 
-**[Proposed]** Use a small, explicit list of recognized materials and match whole
+Use a small, explicit list of recognized materials and match whole
 words against the original text:
 
 | Original | Derived materials |
@@ -582,6 +582,14 @@ words against the original text:
 
 An empty result is safe because nothing is lost. A wrong result would mislead a
 researcher. The list grows as real records require it.
+
+**How the list grows.** Each ingestion run ends with a report of material texts
+that were not recognized, with record counts, and of leftover words in partly
+recognized texts, such as "silver" in "Steatite with silver inlay". A person
+decides which words join the list, then `processing_version` is increased so stored
+records can be processed again. Words are never added automatically, because that
+would turn "burnt" into a material. AI may suggest words later, but a person still
+approves them. The report is built in task 7.
 
 ### 7.5 Controlled values [Open]
 
@@ -613,8 +621,8 @@ artifact always produces the same text.
 | Period | Dimensions | Not useful as keywords |
 | Original and derived materials | | |
 
-**[Proposed]** Fields are joined in a fixed order, separated by line breaks, with
-unknown values skipped. Letter case is preserved here and ignored when searching.
+Fields are joined in a fixed order, separated by line breaks, with unknown values
+and exact repeats skipped. Letter case is preserved here and ignored when searching.
 
 Example for 324064:
 
@@ -653,17 +661,17 @@ This table assumes every other validation rule passes.
 
 A record is ready only if **all** of these are true:
 
-| # | Rule | Reason code **[Proposed]** |
+| # | Rule | Reason code |
 |---|---|---|
 | 1 | The source is known | `invalid_source` |
 | 2 | The source object ID is present and matches the request | `invalid_source_object_id` |
 | 3 | The source URL is present and is a valid web address | `invalid_source_url` |
 | 4 | The metadata licence allows our use | `incompatible_metadata_license` |
 | 5 | The search text is meaningful | `no_meaningful_search_text` |
-| 6 | Dates are in order when both are known **[Proposed]** | `invalid_date_range` |
+| 6 | Dates are in order when both are known | `invalid_date_range` |
 
 If mapping cannot run because the payload has an unexpected structure, the reason
-is `mapping_failed` **[Proposed]**.
+is `mapping_failed`.
 
 Validation reports **every** problem it finds, not only the first, so a record can
 be understood and fixed in one pass.
@@ -1091,7 +1099,7 @@ because ingestion is idempotent.
 Metadata and images are tracked separately because a museum can allow free use of
 its catalogue text while an image of the same object remains restricted.
 
-### 13.2 Image rule [Proposed]
+### 13.2 Image rule
 
 `image_url` is stored only when the source marks the object's image as open. For the
 Met, that means `isPublicDomain` is true. Otherwise the artifact is still
@@ -1158,7 +1166,9 @@ container runtime.
 | `DATABASE_URL` | PostgreSQL connection |
 
 Settings come from environment variables. A missing required setting stops the
-program at startup with a clear message.
+program at startup with a clear message. Locally, copy `.env.example` to `.env`,
+which Git ignores, and pass it with `uv run --env-file .env`. Tests ignore
+`DATABASE_URL` and use `archaeosearch_test`, which they rebuild on every run.
 
 ### 14.3 Commands
 
@@ -1174,6 +1184,10 @@ docker compose up -d --wait
 
 ```bash
 uv run pytest
+```
+
+```bash
+uv run --env-file .env alembic upgrade head
 ```
 
 This is the planned ingestion command **[Proposed]**:
@@ -1224,8 +1238,9 @@ tables safely.
 ### 15.2 Fixtures
 
 - Four saved Met responses, stored exactly as received.
-- One deliberately invalid record. **[Proposed]** Copy a real response and blank its
-  title, object name and tags, leaving culture, period and material. This proves that
+- One deliberately invalid record, built in `tests/met_records.py`. It is a real
+  response with a made-up ID and a blank title, object name and tags, leaving
+  culture, period and material. This proves that
   context alone is not enough.
 
 ### 15.3 Acceptance criteria and their tests
@@ -1348,12 +1363,12 @@ These do not affect v1 code but are recorded so that v1 does not work against th
 | # | Task | Done when | Status |
 |---|---|---|---|
 | 1 | PostgreSQL running locally | Data survives container replacement | Done |
-| 2 | Python environment and contracts | `RawRecord` passes its tests | In progress |
-| 3 | Met mapper and normalization | All four fixtures produce correct artifacts | |
-| 4 | Search text and validation | Seeds are ready, and the invalid fixture is pending with its reason | |
-| 5 | Tables and first migration | An empty database can be built from the repository | |
+| 2 | Python environment and contracts | `RawRecord` and `Artifact` pass their tests | Done |
+| 3 | Met mapper and normalization | All four fixtures produce correct artifacts | Done |
+| 4 | Search text and validation | Seeds are ready, and the invalid fixture is pending with its reason | Done |
+| 5 | Tables and first migration | An empty database can be built from the repository | In review |
 | 6 | Storage | The write rules in section 10 pass against PostgreSQL | |
-| 7 | Met client and command | The four seeds load from the live API | |
+| 7 | Met client and command | The four seeds load from the live API, and unrecognized materials are reported | |
 | 8 | Search endpoint | All acceptance criteria pass | |
 
 Tasks 3 and 4 need no network or database, so the core logic is built and tested

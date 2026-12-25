@@ -1,6 +1,6 @@
 import pytest
 
-from app.ingestion.normalization import clean_list, clean_text
+from app.ingestion.normalization import clean_list, clean_text, recognize_materials
 
 
 @pytest.mark.parametrize(
@@ -59,3 +59,28 @@ def test_cleaning_a_list_does_not_change_the_original() -> None:
     clean_list(values)
 
     assert values == [" Unicorns ", "", "Unicorns"]
+
+
+@pytest.mark.parametrize(
+    ("material_raw", "expected"),
+    [
+        ("Burnt steatite", ["steatite"]),
+        ("Steatite, burnt, glazed", ["steatite"]),
+        ("Steatite, burnt", ["steatite"]),
+        ("Steatite, light brown", ["steatite"]),
+        ("Bronze", []),
+        (None, []),
+    ],
+)
+def test_materials_are_recognized(
+    material_raw: str | None, expected: list[str]
+) -> None:
+    assert recognize_materials(material_raw) == expected
+
+
+@pytest.mark.parametrize(
+    "material_raw",
+    ["possibly kaolin", "Probably steatite", "Steatite (?)", "Steatite-like stone"],
+)
+def test_uncertain_material_is_not_stated_as_fact(material_raw: str) -> None:
+    assert recognize_materials(material_raw) == []

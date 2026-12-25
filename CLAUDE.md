@@ -86,8 +86,9 @@ yet. If the two files disagree on a confirmed decision, this file wins.
 - Routers handle HTTP only. SQL stays in `storage`.
 
 ## Status
-PostgreSQL runs locally through `compose.yaml`. No application logic or
-database tables yet.
+PostgreSQL runs locally through `compose.yaml`. The contracts, normalization,
+Met mapper, search text, validation, database tables and first migration exist.
+Nothing writes to the tables yet, and there is no ingestion command or API.
 
 ## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
@@ -101,12 +102,12 @@ Done when:
 
 Tasks, in order:
 1. PostgreSQL running locally. (Done)
-2. Python environment and pipeline contracts. (In progress)
-3. Met mapper and normalization, from saved fixtures.
-4. Search text and validation.
-5. Database tables and first migration.
+2. Python environment and pipeline contracts. (Done)
+3. Met mapper and normalization, from saved fixtures. (Done)
+4. Search text and validation. (Done)
+5. Database tables and first migration. (In review)
 6. Idempotent storage and pending handling.
-7. Met client and ingestion command.
+7. Met client and ingestion command, including a report of unrecognized materials.
 8. Search endpoint and end-to-end test.
 
 ## Conventions
@@ -116,10 +117,11 @@ Tasks, in order:
 - Store BCE years as negative integers.
 
 ## Collaboration
-- The owner designs and writes the important logic. Claude mentors and reviews.
-- Ask before editing files, installing dependencies, committing or pushing.
+- Claude writes the code and tests, one reviewable task at a time. The owner
+  reviews and accepts each one before the next begins.
+- Ask before installing dependencies, committing or pushing.
 - Ask design questions before showing a preferred solution.
-- When the owner is stuck, start with hints. Give full solutions only on request.
+- Explain the important choices in each change so the owner can judge them.
 - Explain trade-offs and challenge assumptions.
 - Label confirmed decisions, assumptions, recommendations and open questions.
 - Work component by component, in tasks that fit 3-7 hours a week.
