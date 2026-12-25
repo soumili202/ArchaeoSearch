@@ -33,12 +33,29 @@ first user is the owner, a student and researcher.
 
 ### Architecture
 - Python, FastAPI, and PostgreSQL running locally in Docker.
+- Python 3.14, with `uv` managing Python and dependencies. Pydantic for
+  contracts, SQLAlchemy with Alembic for the database, pytest for tests.
 - One modular codebase. Ingestion and search run as separate processes and
   share PostgreSQL.
 - Pipeline: fetch, source mapping, normalization, search text, validation,
   storage. Only fetch and mapping are source-specific.
 - Ingestion is manual at first, then scheduled about every five days. Scheduling
   is separate from CI/CD.
+
+### Pipeline contracts
+- The client returns a raw envelope: source, source_object_id,
+  source_updated_at (optional), fetched_at and raw_payload.
+- The mapper returns the common normalized artifact, using shared normalization.
+- The search-text generator adds `search_text`.
+- The validator returns the artifact, status, missing fields and failure reasons.
+- All contracts are serializable. They hold no connections or open resources.
+- Meaningful search text needs at least one of: title, description, artifact
+  type or motif. Other metadata enriches it but is not enough alone.
+- `source_updated_at` tracks source changes. `processing_version` tracks ours.
+  Reprocess when either is newer, and never accept an older source version.
+- Pending keeps one current row per source object, resolved on promotion.
+- Fetch failures are logged and retried. They are not pending records.
+- Records that may no longer be published are marked withdrawn, not deleted.
 
 ### Storage and validation
 - `artifacts` holds validated records. `pending_artifacts` holds received
@@ -64,7 +81,8 @@ first user is the owner, a student and researcher.
 - Routers handle HTTP only. SQL stays in `storage`.
 
 ## Status
-Scaffold only. No application logic, dependencies or database yet.
+PostgreSQL runs locally through `compose.yaml`. No application logic or
+database tables yet.
 
 ## Current milestone: Met end-to-end slice
 Seed Met IDs: 324062, 324063, 324064, 324065.
@@ -76,7 +94,15 @@ Done when:
 - `GET /api/v1/artifacts?q=unicorn` returns exactly 324062 and 324064.
 - Search works while ingestion is running.
 
-Next: agree on the contracts between pipeline stages.
+Tasks, in order:
+1. PostgreSQL running locally. (Done)
+2. Python environment and pipeline contracts. (In progress)
+3. Met mapper and normalization, from saved fixtures.
+4. Search text and validation.
+5. Database tables and first migration.
+6. Idempotent storage and pending handling.
+7. Met client and ingestion command.
+8. Search endpoint and end-to-end test.
 
 ## Conventions
 - Tests use saved API responses and never call live museum APIs.
@@ -100,14 +126,9 @@ Keyword, then PostgreSQL full-text, fuzzy (pg_trgm), semantic (pgvector), and
 finally hybrid and multimodal.
 
 ## Unresolved
-- What counts as meaningful search text.
-- Reprocessing unchanged source records after pipeline changes.
-- Pending row uniqueness and lifecycle.
-- How to withdraw a record that may no longer be published.
-- Handling of fetch failures and sources without timestamps.
+- Fallback for sources without modification timestamps.
 - Controlled values for material, type, period and civilization.
-- Database access and migration tools.
-- Python version, linting, CI, branching, deployment and code licence.
+- Linting, CI, branching, deployment and code licence.
 - Reuse rights for the RMRL and ICIT corpora and the excavation reports.
 
 Update this file when a significant decision changes.
